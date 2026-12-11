@@ -87,17 +87,6 @@ def predict(points):
 load_model()
 
 
-@app.before_request
-def normalize_vercel_rewrite():
-    # Vercel rewrites /api/<route> to the single Python function at /api/index.py.
-    # Some runtimes expose the rewritten path to Flask; normalize it back to /api/<route>.
-    path = request.environ.get("PATH_INFO", request.path)
-    if path.startswith("/api/index/"):
-        request.environ["PATH_INFO"] = "/api/" + path[len("/api/index/"):]
-    elif path in ("/api/index", "/api/index.py"):
-        request.environ["PATH_INFO"] = "/api/health"
-
-
 @app.get("/api/health")
 @app.get("/api/index/health")
 @app.get("/api/index")
@@ -146,6 +135,19 @@ def clean_text():
         if cleaned[-1] not in ".!?":
             cleaned += "."
     return jsonify(cleaned=cleaned)
+
+
+@app.route("/api/index.py", methods=["GET", "POST"])
+def vercel_dispatch():
+    # vercel.json forwards /api/<endpoint> here with ?route=<endpoint>.
+    endpoint = request.args.get("route", "health").strip("/")
+    if endpoint == "health" and request.method == "GET":
+        return health()
+    if endpoint == "predict" and request.method == "POST":
+        return predict_view()
+    if endpoint == "clean" and request.method == "POST":
+        return clean_text()
+    return jsonify(error="Unknown API endpoint or HTTP method."), 404
 
 
 @app.errorhandler(413)
