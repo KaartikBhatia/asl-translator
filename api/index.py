@@ -87,6 +87,17 @@ def predict(points):
 load_model()
 
 
+@app.before_request
+def normalize_vercel_rewrite():
+    # Vercel rewrites /api/<route> to the single Python function at /api/index.py.
+    # Some runtimes expose the rewritten path to Flask; normalize it back to /api/<route>.
+    path = request.environ.get("PATH_INFO", request.path)
+    if path.startswith("/api/index/"):
+        request.environ["PATH_INFO"] = "/api/" + path[len("/api/index/"):]
+    elif path in ("/api/index", "/api/index.py"):
+        request.environ["PATH_INFO"] = "/api/health"
+
+
 @app.get("/api/health")
 def health():
     ready = bool(network_layers)
