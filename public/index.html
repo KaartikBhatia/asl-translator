@@ -1,38 +1,32 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Browser-based American Sign Language fingerspelling practice and recognition.">
   <title>ASL Translator</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div style="position: relative; display: inline-block;">
-    <video id="webcam_video" autoplay playsinline muted style="transform: scaleX(-1); display: block;"></video>
-    <canvas id="hud_canvas" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
-  </div>
-
-  <div>
-    <button id="run_mode_button" onclick="switchMode('run')">Run Mode</button>
-    <button id="practice_mode_button" onclick="switchMode('practice')">Practice Mode</button>
-    <select id="calibrate_letter_select"></select>
-    <button id="calibrate_mode_button" onclick="startCalibration()">Calibrate Letter</button>
-  </div>
-
-  <pre id="typed_text_box"></pre>
-
-  <div id="run_controls_row">
-    <button onclick="addSpace()">Space</button>
-    <button onclick="deleteLastChar()">Backspace</button>
-    <button onclick="cleanTypedText()">Clean Text</button>
-    <button onclick="clearAllText()">Clear</button>
-  </div>
-
-  <div id="practice_controls_row" hidden>
-    <button onclick="pickRandomTarget()">New Letter</button>
-  </div>
-
-  <p id="footer_status_text">Loading hand tracker...</p>
-
-  <script type="module" src="./app.js"></script>
+<main class="shell">
+  <header class="topbar"><a class="brand" href="/"><span class="brand-icon">A</span> ASL <b>Translator</b></a><span class="top-note">FINGERSPELLING · BROWSER-BASED</span></header>
+  <section class="intro"><p class="eyebrow">CAMERA-BASED SIGN RECOGNITION</p><h1>Turn handshapes into text.</h1><p>Hold one static ASL letter in view. Lower your hand briefly between letters. This prototype recognizes fingerspelled handshapes, not full signed conversations.</p></section>
+  <section class="workspace">
+    <section class="panel camera-panel">
+      <div class="panel-head"><div><p class="eyebrow">LIVE CAMERA</p><h2>Hand tracking</h2></div><span id="camera_badge" class="pill">Starting…</span></div>
+      <div class="camera-stage"><video id="webcam_video" autoplay playsinline muted></video><canvas id="hud_canvas" aria-hidden="true"></canvas><div id="camera_placeholder" class="placeholder"><span class="camera-symbol">◎</span><b>Waiting for camera</b><span>Allow camera access when prompted.</span></div></div>
+      <div class="camera-footer"><span id="footer_status_text" role="status" aria-live="polite">Loading hand tracker…</span><button id="retry_camera_button" class="button secondary" type="button" hidden>Retry camera</button></div>
+    </section>
+    <aside class="side">
+      <section class="panel"><p class="eyebrow">WORKSPACE</p><h2>Choose a mode</h2><div class="mode-switch"><button id="run_mode_button" class="mode active" type="button" aria-pressed="true">Translate</button><button id="practice_mode_button" class="mode" type="button" aria-pressed="false">Practice</button></div><p id="mode_description" class="muted">Spell letters one at a time. Lower your hand briefly to repeat a letter.</p></section>
+      <section class="panel prediction" aria-live="polite"><p class="eyebrow">CURRENT PREDICTION</p><div id="prediction_letter" class="big-letter">—</div><div class="track"><div id="confidence_fill"></div></div><p id="confidence_label" class="muted">Waiting for a hand…</p><p id="alternate_label" class="alternate"></p></section>
+      <section id="practice_card" class="panel practice" hidden><p class="eyebrow">PRACTICE CHALLENGE</p><p class="muted">Sign and hold this letter steadily.</p><div id="practice_target" class="big-letter">A</div><p id="practice_score" class="muted">Completed: 0</p><button id="new_target_button" class="button secondary" type="button">New letter</button></section>
+    </aside>
+  </section>
+  <section id="translate_panel" class="panel transcript"><div class="panel-head"><div><p class="eyebrow">YOUR TEXT</p><h2>Transcript</h2></div><span id="character_count" class="muted">0 / 2000</span></div><textarea id="typed_text_box" maxlength="2000" rows="3" placeholder="Recognized letters will appear here…" aria-label="Recognized text"></textarea><div class="actions"><div class="button-row"><button id="space_button" class="button secondary" type="button">Add space</button><button id="backspace_button" class="button secondary" type="button">Delete</button></div><div class="button-row"><button id="clean_button" class="button secondary" type="button">Clean text</button><button id="clear_button" class="button danger" type="button">Clear</button></div></div><p id="cleaned_text" class="cleaned" hidden></p></section>
+  <footer class="disclaimer"><b>Important limitation:</b> This is an experimental static-letter recognizer. It does not understand ASL grammar, facial expressions, movement-based signs, or complete conversations. Do not rely on it for important communication.</footer>
+</main>
+<script type="module" src="./app.js"></script>
 </body>
 </html>
