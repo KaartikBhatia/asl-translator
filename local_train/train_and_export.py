@@ -1,5 +1,3 @@
-"""Local training and export script to build the dataset, train the MLP model, and save Vercel weights."""
-
 import os
 import urllib.request
 from collections import Counter
@@ -34,7 +32,6 @@ upper_triangle_indices = np.triu_indices(21, 1)
 
 def create_landmarker():
     if not os.path.exists(hand_model_path):
-        print("Downloading MediaPipe hand model...")
         urllib.request.urlretrieve(hand_model_url, hand_model_path)
     with open(hand_model_path, "rb") as model_file:
         model_bytes = model_file.read()
@@ -77,9 +74,7 @@ def augment_points(hand_points, random_generator):
 
 def build_dataset():
     if os.path.exists(base_dataset_path):
-        print("Found existing asl_base_data.npz, skipping download.")
         return
-    print("Downloading ASL dataset...")
     dataset = load_dataset(dataset_name, split="train")
     image_column = None
     label_column = None
@@ -94,7 +89,7 @@ def build_dataset():
     collected_points = []
     collected_labels = []
 
-    for index, row in enumerate(dataset):
+    for row in dataset:
         rgb_image = np.array(row[image_column].convert("RGB"))
         padding = int(0.25 * max(rgb_image.shape[:2]))
         padded_image = cv2.copyMakeBorder(rgb_image, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
@@ -103,12 +98,9 @@ def build_dataset():
             height, width = padded_image.shape[:2]
             collected_points.append(landmarks_to_points(detection.hand_landmarks[0], width, height))
             collected_labels.append(str(label_names[row[label_column]]).strip().upper())
-        if (index + 1) % 500 == 0:
-            print(f"Processed {index + 1}/{len(dataset)} images ({len(collected_points)} hands)")
 
     landmarker.close()
     np.savez_compressed(base_dataset_path, pts=np.array(collected_points), labels=np.array(collected_labels))
-    print("Saved base dataset:", dict(sorted(Counter(collected_labels).items())))
 
 
 def train_and_export():
@@ -128,7 +120,6 @@ def train_and_export():
             feature_rows.append(extract_features(augment_points(pts, random_generator)))
             target_labels.append(label)
 
-    print("Training classifier...")
     pipeline = make_pipeline(
         StandardScaler(),
         MLPClassifier(
@@ -162,7 +153,6 @@ def train_and_export():
 
     os.makedirs(os.path.dirname(exported_weights_path), exist_ok=True)
     np.savez_compressed(exported_weights_path, **exported_arrays)
-    print("Exported Vercel weights to:", exported_weights_path)
 
 
 if __name__ == "__main__":
