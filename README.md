@@ -37,13 +37,7 @@ Training downloads the configured dataset and MediaPipe hand-landmarker model. I
 - `local_train/asl_model.joblib` — local scikit-learn model
 - `api/model_weights.npz` — portable NumPy weights used by the deployed API
 
-After training, check that `api/model_weights.npz` exists, then commit and push it:
-
-```bash
-git add api/model_weights.npz
-git commit -m "Add trained ASL recognition model"
-git push
-```
+You can also run the GitHub Actions workflow **Train ASL model** from the Actions tab (choose **Run workflow** on `main`). It downloads the dataset, trains the static-letter model, and commits `api/model_weights.npz` to `main`. That commit triggers the Vercel deployment.
 
 Do **not** upload the raw dataset or the `.joblib` file to Vercel; the API only needs `api/model_weights.npz`.
 
