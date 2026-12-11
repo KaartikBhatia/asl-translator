@@ -33,7 +33,7 @@ python local_train/train_and_export.py
 
 Training downloads the configured dataset and MediaPipe hand-landmarker model. It can take a while and requires an internet connection. The script writes:
 
-- `local_train/asl_base_data.npz` — extracted training landmarks
+- `local_train/asl_static_letters_data.npz` — extracted training landmarks
 - `local_train/asl_model.joblib` — local scikit-learn model
 - `api/model_weights.npz` — portable NumPy weights used by the deployed API
 
