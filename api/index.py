@@ -99,12 +99,15 @@ def normalize_vercel_rewrite():
 
 
 @app.get("/api/health")
+@app.get("/api/index/health")
+@app.get("/api/index")
 def health():
     ready = bool(network_layers)
     return jsonify(ok=ready, model_loaded=ready, letters=len(letter_classes), error=model_error), (200 if ready else 503)
 
 
 @app.post("/api/predict")
+@app.post("/api/index/predict")
 def predict_view():
     if not network_layers:
         return jsonify(error=model_error or "Recognition model is unavailable."), 503
@@ -129,6 +132,7 @@ def predict_view():
 
 
 @app.post("/api/clean")
+@app.post("/api/index/clean")
 def clean_text():
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("text", ""), str):
