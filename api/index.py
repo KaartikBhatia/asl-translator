@@ -25,6 +25,14 @@ if os.path.exists(weights_file_path):
         layer_index += 1
 
 
+@app.before_request
+def normalize_vercel_api_path():
+    if request.path.startswith("/api/index/"):
+        request.environ["PATH_INFO"] = "/api/" + request.path[len("/api/index/"):]
+    elif request.path == "/api/index":
+        request.environ["PATH_INFO"] = "/api/health"
+
+
 def extract_features(hand_points):
     centered_points = hand_points - hand_points[0]
     average_scale = max(float(np.linalg.norm(centered_points, axis=1).mean()), 1e-6)
