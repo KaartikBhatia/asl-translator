@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASL Translator</title>
+</head>
+<body>
+  <div style="position: relative; display: inline-block;">
+    <video id="webcam_video" autoplay playsinline muted style="transform: scaleX(-1); display: block;"></video>
+    <canvas id="hud_canvas" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+  </div>
+
+  <div>
+    <button id="run_mode_button" onclick="switchMode('run')">Run Mode</button>
+    <button id="practice_mode_button" onclick="switchMode('practice')">Practice Mode</button>
+    <select id="calibrate_letter_select"></select>
+    <button id="calibrate_mode_button" onclick="startCalibration()">Calibrate Letter</button>
+  </div>
+
+  <pre id="typed_text_box"></pre>
+
+  <div id="run_controls_row">
+    <button onclick="addSpace()">Space</button>
+    <button onclick="deleteLastChar()">Backspace</button>
+    <button onclick="cleanTypedText()">Clean Text</button>
+    <button onclick="clearAllText()">Clear</button>
+  </div>
+
+  <div id="practice_controls_row" hidden>
+    <button onclick="pickRandomTarget()">New Letter</button>
+  </div>
+
+  <p id="footer_status_text">Loading hand tracker...</p>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

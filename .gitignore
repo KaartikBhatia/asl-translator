@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vercel/
+local_train/hand_landmarker.task
+local_train/asl_base_data.npz
+local_train/asl_model.joblib
