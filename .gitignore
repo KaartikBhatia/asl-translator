@@ -6,3 +6,5 @@ venv/
 local_train/hand_landmarker.task
 local_train/asl_base_data.npz
 local_train/asl_model.joblib
+
+local_train/asl_static_letters_data.npz
