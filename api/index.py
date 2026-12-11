@@ -1,109 +1,153 @@
+"""ASL fingerspelling inference API."""
+
+from __future__ import annotations
+
 import os
+from pathlib import Path
+
 import numpy as np
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024
 
-current_directory = os.path.dirname(os.path.abspath(__file__))
-weights_file_path = os.path.join(current_directory, "model_weights.npz")
+ROOT = Path(__file__).resolve().parent
+WEIGHTS_PATH = ROOT / "model_weights.npz"
+FEATURE_COUNT = 273
+LETTERS = list("ABCDEFGHIKLMNOPQRSTUVWXY")
+PAIRWISE = np.triu_indices(21, 1)
 
-upper_triangle_indices = np.triu_indices(21, 1)
-default_letters = list("ABCDEFGHIKLMNOPQRSTUVWXY")
 feature_mean = None
 feature_scale = None
-letter_classes = default_letters
+letter_classes = LETTERS.copy()
 network_layers = []
-
-if os.path.exists(weights_file_path):
-    loaded_weights = np.load(weights_file_path)
-    feature_mean = loaded_weights["mean"]
-    feature_scale = loaded_weights["scale"]
-    letter_classes = [str(label) for label in loaded_weights["classes"]]
-    layer_index = 0
-    while f"w{layer_index}" in loaded_weights.files:
-        network_layers.append((loaded_weights[f"w{layer_index}"], loaded_weights[f"b{layer_index}"]))
-        layer_index += 1
+model_error = "Model file is missing. Train and export the model first."
 
 
-@app.before_request
-def normalize_vercel_api_path():
-    if request.path.startswith("/api/index/"):
-        request.environ["PATH_INFO"] = "/api/" + request.path[len("/api/index/"):]
-    elif request.path == "/api/index":
-        request.environ["PATH_INFO"] = "/api/health"
-
-
-def extract_features(hand_points):
-    centered_points = hand_points - hand_points[0]
-    average_scale = max(float(np.linalg.norm(centered_points, axis=1).mean()), 1e-6)
-    normalized_points = centered_points / average_scale
-    pairwise_distances = np.linalg.norm(normalized_points[:, None, :] - normalized_points[None, :, :], axis=-1)
-    return np.concatenate([normalized_points.flatten(), pairwise_distances[upper_triangle_indices]]).astype(np.float32)
-
-
-def compute_probabilities(hand_points):
-    if not network_layers or feature_mean is None or feature_scale is None:
-        fallback_scores = np.zeros(len(letter_classes), dtype=np.float32)
-        fallback_scores[0] = 1.0
-        return fallback_scores
-
-    scaled_features = (extract_features(hand_points) - feature_mean) / feature_scale
-    activations = scaled_features
-    for layer_number, (weight_matrix, bias_vector) in enumerate(network_layers):
-        activations = activations @ weight_matrix + bias_vector
-        if layer_number < len(network_layers) - 1:
-            activations = np.maximum(activations, 0)
-    shifted_logits = activations - activations.max()
-    exponential_values = np.exp(shifted_logits)
-    return exponential_values / exponential_values.sum()
-
-
-@app.route("/api/health")
-def health_view():
-    return jsonify(ok=True, letters=len(letter_classes), model_loaded=bool(network_layers))
-
-
-@app.route("/api/predict", methods=["POST"])
-def predict_view():
-    payload = request.get_json(silent=True) or {}
+def load_model():
+    global feature_mean, feature_scale, letter_classes, network_layers, model_error
+    if not WEIGHTS_PATH.is_file():
+        return
     try:
-        hand_points = np.array(payload["pts"], dtype=np.float32)
-        frame_width = float(payload["w"])
-        frame_height = float(payload["h"])
+        with np.load(WEIGHTS_PATH, allow_pickle=False) as data:
+            mean = np.asarray(data["mean"], dtype=np.float32)
+            scale = np.asarray(data["scale"], dtype=np.float32)
+            classes = [str(x) for x in data["classes"].tolist()]
+            layers = []
+            i = 0
+            previous = FEATURE_COUNT
+            while f"w{i}" in data.files and f"b{i}" in data.files:
+                weights = np.asarray(data[f"w{i}"], dtype=np.float32)
+                biases = np.asarray(data[f"b{i}"], dtype=np.float32)
+                if weights.ndim != 2 or weights.shape[0] != previous or biases.shape != (weights.shape[1],):
+                    raise ValueError(f"Invalid dimensions in layer {i}.")
+                if not np.isfinite(weights).all() or not np.isfinite(biases).all():
+                    raise ValueError(f"Non-finite values in layer {i}.")
+                layers.append((weights, biases))
+                previous = weights.shape[1]
+                i += 1
+            if mean.shape != (FEATURE_COUNT,) or scale.shape != (FEATURE_COUNT,):
+                raise ValueError("Feature scaler must contain 273 values.")
+            if not np.isfinite(mean).all() or not np.isfinite(scale).all() or np.any(scale <= 0):
+                raise ValueError("Feature scaler contains invalid values.")
+            if not classes or len(set(classes)) != len(classes) or previous != len(classes) or not layers:
+                raise ValueError("Model output layer does not match its classes.")
+            if any(label not in LETTERS for label in classes):
+                raise ValueError("Model contains unsupported class labels.")
+        feature_mean, feature_scale = mean, scale
+        letter_classes, network_layers = classes, layers
+        model_error = None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        network_layers = []
+        feature_mean = feature_scale = None
+        model_error = f"Could not load model: {exc}"
+        app.logger.exception("Model loading failed")
+
+
+def extract_features(points):
+    centered = points - points[0]
+    scale = max(float(np.linalg.norm(centered, axis=1).mean()), 1e-6)
+    normalized = centered / scale
+    distances = np.linalg.norm(normalized[:, None, :] - normalized[None, :, :], axis=-1)
+    return np.concatenate((normalized.reshape(-1), distances[PAIRWISE])).astype(np.float32)
+
+
+def predict(points):
+    features = (extract_features(points) - feature_mean) / feature_scale
+    values = features
+    for i, (weights, biases) in enumerate(network_layers):
+        values = values @ weights + biases
+        if i < len(network_layers) - 1:
+            values = np.maximum(values, 0)
+    values = values - np.max(values)
+    exp = np.exp(np.clip(values, -80, 80))
+    return exp / exp.sum()
+
+
+load_model()
+
+
+@app.get("/api/health")
+def health():
+    ready = bool(network_layers)
+    return jsonify(ok=ready, model_loaded=ready, letters=len(letter_classes), error=model_error), (200 if ready else 503)
+
+
+@app.post("/api/predict")
+def predict_view():
+    if not network_layers:
+        return jsonify(error=model_error or "Recognition model is unavailable."), 503
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Expected a JSON object."), 400
+    try:
+        points = np.asarray(payload["pts"], dtype=np.float32)
+        width, height = float(payload.get("w", 1)), float(payload.get("h", 1))
     except (KeyError, TypeError, ValueError):
-        return jsonify(error="send pts, w and h"), 400
+        return jsonify(error="Send pts as a 21x3 array and positive w/h values."), 400
+    if points.shape != (21, 3) or not np.isfinite(points).all():
+        return jsonify(error="pts must contain 21 finite 3D points."), 400
+    if not np.isfinite([width, height]).all() or width <= 0 or height <= 0:
+        return jsonify(error="w and h must be positive finite numbers."), 400
+    try:
+        probabilities = predict(points * np.array([width, height, width], dtype=np.float32))
+    except (ValueError, FloatingPointError, RuntimeError) as exc:
+        app.logger.exception("Prediction failed")
+        return jsonify(error="Prediction failed. Please try again."), 500
+    return jsonify(classes=letter_classes, probs=[round(float(x), 6) for x in probabilities])
 
-    if hand_points.shape != (21, 3) or not np.isfinite(hand_points).all() or frame_width <= 0 or frame_height <= 0:
-        return jsonify(error="pts has to be 21x3 numbers"), 400
 
-    scaled_points = hand_points * np.array([frame_width, frame_height, frame_width], dtype=np.float32)
-    probabilities = compute_probabilities(scaled_points)
-    return jsonify(classes=letter_classes, probs=[round(float(prob), 4) for prob in probabilities])
+@app.post("/api/clean")
+def clean_text():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("text", ""), str):
+        return jsonify(error="text must be a string."), 400
+    text = payload.get("text", "")
+    if len(text) > 2000:
+        return jsonify(error="Text exceeds the 2000 character limit."), 400
+    cleaned = " ".join(text.split())
+    if cleaned:
+        cleaned = cleaned[0].upper() + cleaned[1:]
+        if cleaned[-1] not in ".!?":
+            cleaned += "."
+    return jsonify(cleaned=cleaned)
 
 
-@app.route("/api/clean", methods=["POST"])
-def clean_text_view():
-    payload = request.get_json(silent=True) or {}
-    raw_text = str(payload.get("text", ""))
-    words = raw_text.strip().split()
-    if not words:
-        return jsonify(cleaned="")
-    cleaned_sentence = " ".join(words).capitalize()
-    if cleaned_sentence[-1] not in ".!?":
-        cleaned_sentence += "."
-    return jsonify(cleaned=cleaned_sentence)
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify(error="Request body is too large."), 413
 
 
 if __name__ == "__main__":
     from flask import send_from_directory
-    public_folder = os.path.join(current_directory, "..", "public")
+    public_dir = ROOT.parent / "public"
 
-    @app.route("/")
-    def home_view():
-        return send_from_directory(public_folder, "index.html")
+    @app.get("/")
+    def home():
+        return send_from_directory(public_dir, "index.html")
 
-    @app.route("/<path:filename>")
-    def public_files_view(filename):
-        return send_from_directory(public_folder, filename)
+    @app.get("/<path:filename>")
+    def assets(filename):
+        return send_from_directory(public_dir, filename)
 
-    app.run(port=5000, debug=True)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "5000")), debug=False)
