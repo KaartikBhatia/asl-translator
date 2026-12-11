@@ -17,7 +17,7 @@ from sklearn.preprocessing import StandardScaler
 current_folder = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(current_folder)
 hand_model_path = os.path.join(current_folder, "hand_landmarker.task")
-base_dataset_path = os.path.join(current_folder, "asl_base_data.npz")
+base_dataset_path = os.path.join(current_folder, "asl_static_letters_data.npz")
 trained_model_path = os.path.join(current_folder, "asl_model.joblib")
 exported_weights_path = os.path.join(project_root, "api", "model_weights.npz")
 
@@ -89,7 +89,14 @@ def build_dataset():
     collected_points = []
     collected_labels = []
 
+    if image_column is None or label_column is None:
+        raise RuntimeError("Dataset must contain an Image column and a ClassLabel column.")
+
     for row in dataset:
+        label = str(label_names[row[label_column]]).strip().upper()
+        # J and Z are movement-based ASL letters, not static handshapes.
+        if label in {"J", "Z"}:
+            continue
         rgb_image = np.array(row[image_column].convert("RGB"))
         padding = int(0.25 * max(rgb_image.shape[:2]))
         padded_image = cv2.copyMakeBorder(rgb_image, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
@@ -97,10 +104,18 @@ def build_dataset():
         if detection.hand_landmarks:
             height, width = padded_image.shape[:2]
             collected_points.append(landmarks_to_points(detection.hand_landmarks[0], width, height))
-            collected_labels.append(str(label_names[row[label_column]]).strip().upper())
+            collected_labels.append(label)
 
     landmarker.close()
+    if not collected_points:
+        raise RuntimeError("No hands were detected in the training dataset.")
+    found_labels = set(collected_labels)
+    expected_labels = set("ABCDEFGHIKLMNOPQRSTUVWXY")
+    if found_labels != expected_labels:
+        missing = sorted(expected_labels - found_labels)
+        raise RuntimeError(f"Dataset is missing static letter classes: {missing}")
     np.savez_compressed(base_dataset_path, pts=np.array(collected_points), labels=np.array(collected_labels))
+    print(f"Saved {len(collected_points)} hand samples across {len(found_labels)} static letters.")
 
 
 def train_and_export():
@@ -135,8 +150,10 @@ def train_and_export():
     pipeline.fit(np.array(feature_rows), np.array(target_labels))
 
     test_features = np.array([extract_features(pts) for pts in test_pts])
-    accuracy = (pipeline.predict(test_features) == np.array(test_labels)).mean()
+    predictions = pipeline.predict(test_features)
+    accuracy = (predictions == np.array(test_labels)).mean()
     print(f"Validation accuracy: {accuracy:.1%}")
+    print("Model classes:", ", ".join(str(label) for label in pipeline.classes_))
 
     joblib.dump(pipeline, trained_model_path)
 
